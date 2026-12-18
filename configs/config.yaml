@@ -1,0 +1,54 @@
+data:
+  root: data                    # LibriSpeech is downloaded to <root>/LibriSpeech, manifests to <root>/manifests
+  train_subset: train-clean-100
+  train_hours: 10               # size of the random training subset
+  valid_subset: dev-clean
+  test_subset: test-clean
+  max_duration: 16.0            # skip training clips longer than this (seconds)
+  seed: 42
+
+features:
+  sample_rate: 16000
+  n_mels: 80
+  n_fft: 400                    # 25 ms window
+  win_length: 400
+  hop_length: 160               # 10 ms hop
+  spec_augment: true            # training only
+  freq_mask: 15
+  time_mask: 35
+  n_freq_masks: 2
+  n_time_masks: 2
+
+model:
+  # Shared by both models so the comparison is fair.
+  hidden_size: 256
+  num_layers: 3
+  dropout: 0.3
+  conv_frontend: true           # stride-2 Conv1d before the recurrent layers (halves time steps)
+  # Optional per-model overrides, e.g. give the RNN a bigger hidden size:
+  rnn: {}
+  bilstm: {}
+
+training:
+  batch_size: 16                # more updates per epoch helps CTC leave the all-blank plateau
+  epochs: 40
+  lr: 0.001                     # peak learning rate of the OneCycle schedule
+  weight_decay: 0.00001
+  grad_clip: 5.0
+  early_stopping_patience: 8     # epochs without valid WER *or* loss improvement
+  min_epochs: 15                # never stop early before this (CTC often outputs blanks for the first epochs)
+  num_workers: 2
+  amp: true                     # mixed precision on CUDA GPUs (ignored on CPU / MPS)
+  device: auto                  # auto / cuda / mps / cpu
+  log_examples: 3               # example predictions printed after each epoch
+
+decoding:                       # beam search + language model (src/evaluate.py --decoder beam, the app)
+  beam_width: 50                # partial transcripts kept at each step (bigger = slower, slightly better)
+  lm: medium                    # LibriSpeech 3-gram: small / medium (download with python -m src.prepare_lm), or none
+  alpha: 0.5                    # LM weight. python -m src.tune_lm finds better alpha / beta on dev-clean
+  beta: 1.0                     # bonus per word
+  num_workers: 2                # parallel decoding processes (Linux only)
+
+paths:
+  checkpoint_dir: checkpoints
+  results_dir: results

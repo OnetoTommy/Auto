@@ -1,0 +1,15 @@
+{
+  "id": "echonet-qc/eval-v11",
+  "title": "EchoNet-QC V1.1 Evaluation",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "echonet-qc/echonet-qc-noisy-sets",
+    "echonet-qc/echonet-qc-mivia",
+    "echonet-qc/echonet-qc-checkpoints"
+  ]
+}

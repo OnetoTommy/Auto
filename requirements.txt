@@ -1,0 +1,24 @@
+# Python 3.10–3.12 recommended.
+# Intel Macs: the newest PyTorch available is 2.2.2, which needs numpy < 2 (handled below).
+torch>=2.1
+torchaudio>=2.1
+numpy
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"
+pyyaml
+tqdm
+soundfile        # reads WAV / FLAC (training data, uploads, mic recordings)
+jiwer            # WER / CER reference implementation
+rapidfuzz        # fast edit distance used by src/metrics.py
+matplotlib       # training curves and comparison plots
+pandas
+streamlit>=1.40  # 1.40+ includes st.audio_input for microphone recording
+pytest
+
+# Optional: beam search + language model decoding (src/tune_lm.py, evaluate --decoder beam, the app's LM toggle).
+# kenlm is compiled from source (needs a C++ compiler; takes 1-2 minutes):
+#   pip install pyctcdecode https://github.com/kpu/kenlm/archive/master.zip
+# On Python 3.13 that build fails; see README section 12.1 for the Cython workaround.
+
+# Optional: fine-tuning wav2vec 2.0 (config_wav2vec2.yaml). Loading the pretrained weights needs torch >= 2.6
+# (Colab is fine); running an already fine-tuned checkpoint in the app works with older torch too.
+#   pip install "transformers>=4.40,<5"

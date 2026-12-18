@@ -1,0 +1,9 @@
+roots:
+  musan: data/noise/musan
+  librispeech: data/LibriSpeech
+  noise: data/noise
+  rir: data/rir
+  mivia: data/mivia
+  noisy_sets: data/noisy
+  checkpoints_in: checkpoints
+work: results

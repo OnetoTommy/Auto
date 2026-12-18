@@ -1,0 +1,16 @@
+data/
+checkpoints/
+runs/
+.vscode/
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+.DS_Store
+*.tmp
+kaggle.json
+*.pt
+*.wav
+*.flac
+*.csv
+!results/registry.csv

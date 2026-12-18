@@ -1,0 +1,25 @@
+roots:
+  musan:
+    owner: nhattruongdev
+    slug: musan-noise
+    subpath: musan
+  librispeech:
+    owner: victorling
+    slug: librispeech-clean
+    subpath: LibriSpeech
+  noise:
+    slug: echonet-qc-noise
+    subpath: ""
+  rir:
+    slug: echonet-qc-noise
+    subpath: ""
+  mivia:
+    slug: echonet-qc-mivia
+    subpath: ""
+  noisy_sets:
+    slug: echonet-qc-noisy-sets
+    subpath: ""
+  checkpoints_in:
+    slug: echonet-qc-checkpoints
+    subpath: ""
+work: /kaggle/working

@@ -1,0 +1,53 @@
+# Fine-tune wav2vec 2.0 (self-supervised pretrained) with CTC on the same 10-hour subset.
+#   python -m src.train --model wav2vec2 --config config_wav2vec2.yaml
+# Data, decoding and paths are the same as config.yaml; features, model and training differ.
+
+data:
+  root: data                    # LibriSpeech is downloaded to <root>/LibriSpeech, manifests to <root>/manifests
+  train_subset: train-clean-100
+  train_hours: 10               # size of the random training subset
+  valid_subset: dev-clean
+  test_subset: test-clean
+  max_duration: 16.0            # skip training clips longer than this (seconds)
+  seed: 42
+
+features:
+  type: waveform                # wav2vec 2.0 learns its own features from the raw 16 kHz waveform
+  sample_rate: 16000
+  spec_augment: false           # it masks its own latent features instead (model.wav2vec2.mask_time_prob)
+
+model:
+  wav2vec2:
+    pretrained: facebook/wav2vec2-base   # 95 M params, pretrained on 960 h of unlabeled LibriSpeech
+    freeze_feature_encoder: true         # keep the CNN waveform encoder fixed (standard for fine-tuning)
+    mask_time_prob: 0.05                 # SpecAugment-style masking of latent frames, training only
+    layerdrop: 0.05
+    hidden_dropout: 0.1
+    attention_dropout: 0.1
+    activation_dropout: 0.0
+    feat_proj_dropout: 0.0
+    final_dropout: 0.1
+
+training:
+  batch_size: 8                 # raw audio is large; 8 clips of up to 16 s fit a 16 GB T4 with AMP
+  epochs: 25
+  lr: 0.0001                    # pretrained weights need a 10x smaller peak LR than training from scratch
+  weight_decay: 0.005
+  grad_clip: 1.0
+  early_stopping_patience: 6
+  min_epochs: 10
+  num_workers: 2
+  amp: true
+  device: auto
+  log_examples: 3
+
+decoding:                       # beam search + language model (src/evaluate.py --decoder beam, the app)
+  beam_width: 50                # partial transcripts kept at each step (bigger = slower, slightly better)
+  lm: medium                    # LibriSpeech 3-gram: small / medium (download with python -m src.prepare_lm), or none
+  alpha: 0.5                    # LM weight. python -m src.tune_lm finds better alpha / beta on dev-clean
+  beta: 1.0                     # bonus per word
+  num_workers: 2                # parallel decoding processes (Linux only)
+
+paths:
+  checkpoint_dir: checkpoints
+  results_dir: results
