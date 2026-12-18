@@ -5,12 +5,18 @@ import random
 import numpy as np
 import torch
 import yaml
+from pathlib import Path
 
-DEFAULT_CONFIG = "config.yaml"
+DEFAULT_CONFIG = "configs/config.yaml"
 
 
 def load_config(path: str = DEFAULT_CONFIG) -> dict:
-    with open(path, "r", encoding="utf-8") as f:
+    config_path = Path(path)
+    if not config_path.is_absolute() and not config_path.exists():
+        repo_config = Path(__file__).resolve().parent.parent / config_path
+        if repo_config.exists():
+            config_path = repo_config
+    with config_path.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 

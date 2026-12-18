@@ -3,6 +3,13 @@ import json
 
 from src.env import find_profile, resolve_dataset_slug, resolve_path
 from src.registry import append_registry
+from src.config import load_config
+
+
+def test_default_config_resolves_from_repo_root(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    cfg = load_config()
+    assert cfg["data"]["train_subset"] == "train-clean-100"
 
 
 def test_profile_resolution(monkeypatch, tmp_path):

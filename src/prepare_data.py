@@ -154,7 +154,7 @@ def make_train_subset(rows: list, hours: float, max_duration: float, seed: int) 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--config", default="configs/config.yaml")
     p.add_argument("--data-root", help="override data.root from the config")
     p.add_argument("--mirror", choices=sorted(MIRRORS), default="openslr")
     p.add_argument("--skip-download", action="store_true")

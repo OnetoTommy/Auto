@@ -20,6 +20,8 @@ def load_profile(env: Optional[str] = None) -> Dict:
     name = find_profile(env)
     path = Path("configs/env") / f"{name}.yaml"
     if not path.exists():
+        path = Path(__file__).resolve().parent.parent / path
+    if not path.exists():
         raise FileNotFoundError(f"Environment profile not found: {path}")
     with path.open("r", encoding="utf-8") as handle:
         cfg = yaml.safe_load(handle) or {}
