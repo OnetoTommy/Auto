@@ -1,4 +1,4 @@
-"""LibriSpeech dataset, length-bucketed batching and padding."""
+"""Speech datasets (manifest -> waveform -> [noise augmentation] -> features), bucketed batching, padding."""
 import math
 import os
 import random
@@ -11,16 +11,23 @@ from .features import FeatureExtractor, SpecAugment
 from .prepare_data import manifest_path, read_manifest
 from .text import encode, normalize_text
 from .env import resolve_path
-from .noise_aug import NoiseAugment
+from .noise_aug import NoiseAugment, list_audio, noise_files_for_split
 
 
 class SpeechDataset(Dataset):
+    """Clips from a manifest (legacy 4-column or extended).
+
+    __getitem__: load_audio -> wave_augment (NoiseAugment, training only) -> features -> augment
+    (SpecAugment, optional). ``allow_empty_text`` keeps clips without a transcript (neg_* sets).
+    """
+
     def __init__(self, manifest, data_root, extractor, augment=None, wave_augment=None,
-                 max_duration=None, max_items=None):
+                 max_duration=None, max_items=None, allow_empty_text=False, env=None):
         rows = read_manifest(manifest)
         if max_duration:
             rows = [r for r in rows if r["duration"] <= max_duration]
-        rows = [r for r in rows if encode(r["text"])]
+        if not allow_empty_text:
+            rows = [r for r in rows if encode(r["text"])]
         if max_items:
             rows = rows[:max_items]
         if not rows:
@@ -30,6 +37,7 @@ class SpeechDataset(Dataset):
         self.extractor = extractor
         self.augment = augment
         self.wave_augment = wave_augment
+        self.env = env
 
     def __len__(self):
         return len(self.rows)
@@ -44,11 +52,7 @@ class SpeechDataset(Dataset):
         if os.path.isabs(logical_path):
             audio_path = logical_path
         else:
-            try:
-                resolved = resolve_path(logical_path)
-            except (KeyError, FileNotFoundError):
-                resolved = os.path.join(self.data_root, logical_path)
-            audio_path = str(resolved)
+            audio_path = resolve_audio_path(logical_path, self.data_root, self.env)
         wav = self.extractor.load_audio(audio_path)
         if self.wave_augment is not None:
             wav = self.wave_augment(wav)
@@ -57,6 +61,40 @@ class SpeechDataset(Dataset):
             feats = self.augment(feats)
         labels = torch.tensor(encode(r["text"]), dtype=torch.long)
         return feats, labels, normalize_text(r["text"]), r["id"]
+
+
+def resolve_audio_path(logical_path: str, data_root: str, env=None) -> str:
+    """Logical ``<root>/<rel>`` path via the environment profile; legacy paths relative to data_root."""
+    if os.path.isabs(logical_path):
+        return logical_path
+    legacy = os.path.join(data_root, logical_path)
+    try:
+        resolved = resolve_path(logical_path, env)
+        if resolved.exists() or not os.path.exists(legacy):
+            return str(resolved)
+    except (KeyError, FileNotFoundError, RuntimeError):
+        pass
+    return legacy
+
+
+def build_wave_augment(cfg: dict, env=None):
+    """NoiseAugment from the ``augment`` config section, or None when it is absent or disabled.
+
+    Training noise is the ``train`` split of noise_splits.csv only; RIRs come from the rir root.
+    """
+    aug_cfg = cfg.get("augment") or {}
+    if not aug_cfg.get("enabled", False):
+        return None
+    noise_root = aug_cfg.get("noise_dir") or str(resolve_path("noise", env))
+    split_file = aug_cfg.get("noise_split_file") or os.path.join(noise_root, "noise_splits.csv")
+    if not os.path.exists(split_file):
+        raise FileNotFoundError(f"augment.enabled is true but {split_file} does not exist "
+                                f"(build it with python -m src.prepare_noise)")
+    noise_files = [r["abs_path"] for r in noise_files_for_split("train", split_file, noise_root)]
+    if not noise_files:
+        raise FileNotFoundError(f"No train noise files from {split_file} exist under {noise_root}")
+    rir_dir = aug_cfg.get("rir_dir") or str(resolve_path("rir", env))
+    return NoiseAugment.from_config(aug_cfg, noise_files, list_audio(rir_dir), seed=cfg["data"].get("seed"))
 
 
 def collate_fn(batch):
@@ -104,35 +142,12 @@ class BucketBatchSampler(Sampler):
         return math.ceil(len(self.durations) / self.batch_size)
 
 
-def make_loader(cfg: dict, manifest_name: str, train: bool, max_items=None, batch_size=None) -> DataLoader:
+def make_loader(cfg: dict, manifest_name: str, train: bool, max_items=None, batch_size=None,
+                env=None) -> DataLoader:
     feat_cfg = cfg["features"]
     data_root = cfg["data"]["root"]
     augment = SpecAugment.from_config(feat_cfg) if (train and feat_cfg.get("spec_augment")) else None
-    wave_augment = None
-    if train and cfg.get("augment"):
-        aug_cfg = cfg["augment"]
-        noise_root = aug_cfg.get("noise_dir", "data/noise")
-        split_file = os.path.join(noise_root, "noise_splits.csv")
-        noise_files = []
-        if os.path.exists(split_file):
-            import csv
-            with open(split_file, "r", newline="", encoding="utf-8") as handle:
-                noise_files = [os.path.join(noise_root, r["path"])
-                               for r in csv.DictReader(handle) if r.get("split") == "train"]
-        rir_dir = aug_cfg.get("rir_dir", "data/rir")
-        rir_files = [os.path.join(rir_dir, name) for name in os.listdir(rir_dir)
-                     if name.lower().endswith((".wav", ".flac"))] if os.path.isdir(rir_dir) else []
-        wave_augment = NoiseAugment(
-            noise_files=noise_files,
-            rir_files=rir_files,
-            snr_db=tuple(aug_cfg.get("snr_db", (-5, 20))),
-            p_noise=aug_cfg.get("p_noise", 0.8),
-            p_rir=aug_cfg.get("p_rir", 0.3),
-            gain_db=tuple(aug_cfg.get("gain_db", (-12, 6))),
-            p_gain=aug_cfg.get("p_gain", 0.5),
-            snr_schedule=aug_cfg.get("snr_schedule", "uniform"),
-            seed=cfg["data"].get("seed"),
-        )
+    wave_augment = build_wave_augment(cfg, env) if train else None
     dataset = SpeechDataset(
         manifest_path(data_root, manifest_name),
         data_root,
@@ -141,6 +156,7 @@ def make_loader(cfg: dict, manifest_name: str, train: bool, max_items=None, batc
         wave_augment=wave_augment,
         max_duration=cfg["data"].get("max_duration") if train else None,
         max_items=max_items,
+        env=env,
     )
     sampler = BucketBatchSampler(
         dataset.durations,

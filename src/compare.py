@@ -2,6 +2,7 @@
 
 Usage:
     python -m src.compare
+    python -m src.compare --registry            # tables and figures from results/registry.csv only
 
 Reads  results/<model>_history.csv, results/<model>_test_metrics.json
        and (if present) results/<model>_test_metrics_beam_lm.json
@@ -58,11 +59,89 @@ def plot_curves(histories, keys, ylabel, title, path):
     plt.close(fig)
 
 
+def registry_tables(registry_path, out_dir):
+    """Latest registry row per (model, decoder, lm, test set, SNR) -> summary CSV + WER/CER vs SNR plots."""
+    from .registry import read_registry
+
+    rows = read_registry(registry_path)
+    if not rows:
+        print(f"No rows in {registry_path}. Run python -m src.evaluate_qc first.")
+        return None
+    latest = {}
+    for r in sorted(rows, key=lambda r: r.get("date", "")):
+        lm = os.path.basename(r.get("lm", "") or "") if r.get("decoder") == "beam" else ""
+        system = " ".join(x for x in (r.get("model", ""), r.get("decoder", ""), lm) if x)
+        latest[(system, r.get("test_set", ""), r.get("snr_db", ""))] = r
+    os.makedirs(out_dir, exist_ok=True)
+    fields = ["system", "test_set", "snr_db", "n", "wer", "wer_ci_low", "wer_ci_high", "cer", "rtf",
+              "false_record_proxy", "git_commit", "date"]
+    table = [{"system": k[0], **{f: r.get(f, "") for f in fields if f != "system"}}
+             for k, r in sorted(latest.items(), key=lambda kv: (kv[0][1], kv[0][0], _snr_sort(kv[0][2])))]
+    out_csv = os.path.join(out_dir, "registry_summary.csv")
+    with open(out_csv, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        w.writerows(table)
+
+    for metric in ("wer", "cer"):
+        fig, ax = plt.subplots(figsize=(7.5, 4.5))
+        drawn = 0
+        for system, test_set in sorted({(k[0], k[1]) for k in latest}):
+            pts = sorted((float(k[2]), float(r[metric])) for k, r in latest.items()
+                         if k[0] == system and k[1] == test_set and _is_number(k[2]) and r.get(metric))
+            if len(pts) < 2:
+                continue
+            ax.plot([x for x, _ in pts], [y for _, y in pts], marker="o", linewidth=2, label=f"{system} | {test_set}")
+            if metric == "wer":
+                lo = [float(latest[(system, test_set, _fmt(x))].get("wer_ci_low") or y) for x, y in pts]
+                hi = [float(latest[(system, test_set, _fmt(x))].get("wer_ci_high") or y) for x, y in pts]
+                ax.fill_between([x for x, _ in pts], lo, hi, alpha=0.15)
+            drawn += 1
+        if drawn:
+            ax.set_xlabel("SNR (dB)")
+            ax.set_ylabel(metric.upper())
+            ax.set_title(f"{metric.upper()} vs SNR (registry; band: 95% speaker-bootstrap CI)" if metric == "wer"
+                         else f"{metric.upper()} vs SNR (registry)")
+            ax.grid(alpha=0.3)
+            ax.spines[["top", "right"]].set_visible(False)
+            ax.legend(frameon=False, fontsize=8)
+            fig.tight_layout()
+            fig.savefig(os.path.join(out_dir, f"registry_{metric}_vs_snr.png"), dpi=150)
+        plt.close(fig)
+
+    for row in table:
+        print("  ".join(str(row[c]) for c in ("system", "test_set", "snr_db", "wer", "cer", "false_record_proxy")))
+    print(f"\nWrote {out_csv} and registry_*_vs_snr.png in {out_dir}")
+    return out_csv
+
+
+def _is_number(value) -> bool:
+    try:
+        float(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _snr_sort(value):
+    return float(value) if _is_number(value) else float("inf")
+
+
+def _fmt(x: float) -> str:
+    return f"{x:g}"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default="config.yaml")
+    p.add_argument("--config", default="configs/config.yaml")
     p.add_argument("--results-dir")
+    p.add_argument("--registry", nargs="?", const="results/registry.csv",
+                   help="build tables/figures from the registry (default path results/registry.csv)")
+    p.add_argument("--out", default="results/qc", help="--registry output directory")
     args = p.parse_args(argv)
+    if args.registry:
+        registry_tables(args.registry, args.out)
+        return
     results_dir = args.results_dir or load_config(args.config)["paths"]["results_dir"]
 
     histories, rows = {}, []

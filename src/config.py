@@ -10,13 +10,24 @@ from pathlib import Path
 DEFAULT_CONFIG = "configs/config.yaml"
 
 
-def load_config(path: str = DEFAULT_CONFIG) -> dict:
+def find_config(path: str = DEFAULT_CONFIG) -> Path:
+    """Resolve a config name: as given, relative to the repo root, or under configs/.
+
+    The original EchoNet kept config.yaml at the repo root, so old commands such as
+    ``--config config.yaml`` or ``--config config_wav2vec2.yaml`` resolve to configs/<name>.
+    """
     config_path = Path(path)
-    if not config_path.is_absolute() and not config_path.exists():
-        repo_config = Path(__file__).resolve().parent.parent / config_path
-        if repo_config.exists():
-            config_path = repo_config
-    with config_path.open("r", encoding="utf-8") as f:
+    if config_path.is_absolute() or config_path.exists():
+        return config_path
+    repo = Path(__file__).resolve().parent.parent
+    for candidate in (repo / config_path, repo / "configs" / config_path.name):
+        if candidate.exists():
+            return candidate
+    raise FileNotFoundError(f"Config not found: {path} (also looked in {repo} and {repo / 'configs'})")
+
+
+def load_config(path: str = DEFAULT_CONFIG) -> dict:
+    with find_config(path).open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 

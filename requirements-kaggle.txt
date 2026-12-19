@@ -1,0 +1,5 @@
+# Only what the Kaggle image lacks; torch / torchaudio / transformers / soundfile come with the image.
+jiwer
+rapidfuzz
+pyctcdecode
+https://github.com/kpu/kenlm/archive/master.zip

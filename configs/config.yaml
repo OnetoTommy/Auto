@@ -42,6 +42,20 @@ training:
   device: auto                  # auto / cuda / mps / cpu
   log_examples: 3               # example predictions printed after each epoch
 
+augment:                        # waveform-level noise / reverb / gain (src/noise_aug.py), training only
+  enabled: false                # off for the existing B1/B2 recipes; V1.2 fine-tuning (M1) turns it on
+  noise_dir:                    # empty: the noise root of the environment profile (configs/env/*.yaml)
+  noise_split_file:             # empty: <noise_dir>/noise_splits.csv (only the train split is used)
+  rir_dir:                      # empty: the rir root of the environment profile
+  snr_db: [-5, 20]
+  snr_schedule: gaussian_pem    # uniform / pem / gaussian_pem
+  pem_epochs: 10                # curriculum length for pem / gaussian_pem
+  pem_width: 5.0                # pem: width of the SNR range at epoch 0 (dB below the top)
+  p_noise: 0.8
+  p_rir: 0.3
+  gain_db: [-12, 6]
+  p_gain: 0.5
+
 decoding:                       # beam search + language model (src/evaluate.py --decoder beam, the app)
   beam_width: 50                # partial transcripts kept at each step (bigger = slower, slightly better)
   lm: medium                    # LibriSpeech 3-gram: small / medium (download with python -m src.prepare_lm), or none

@@ -1,9 +1,13 @@
+# Local development profile (CPU, small subsets). Relative paths are relative to the repo root.
 roots:
-  musan: data/noise/musan
   librispeech: data/LibriSpeech
-  noise: data/noise
-  rir: data/rir
-  mivia: data/mivia
-  noisy_sets: data/noisy
+  musan: data/raw/musan           # raw MUSAN download (musan/noise/{free-sound,sound-bible}); never written to
+  rirs_raw: data/raw/RIRS_NOISES  # raw OpenSLR 28 download
+  mivia_raw: data/raw/mivia       # extracted MIVIA zips (testset.zip, ...)
+  noise: data/noise               # 16 kHz mono noise + noise_splits.csv (built by src.prepare_noise)
+  rir: data/rir                   # 16 kHz mono RIRs (built by src.prepare_noise)
+  mivia: data/mivia               # 16 kHz MIVIA audio + manifests (built by src.prepare_external)
+  noisy_sets: data/noisy          # fixed noisy test sets (built by src.make_noisy_sets)
   checkpoints_in: checkpoints
+  manifests: data/manifests
 work: results

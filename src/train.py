@@ -141,6 +141,8 @@ def main(argv=None):
 
     for epoch in range(start_epoch, epochs + 1):
         train_loader.batch_sampler.set_epoch(epoch)
+        if train_loader.dataset.wave_augment is not None:  # curriculum SNR schedules (pem / gaussian_pem)
+            train_loader.dataset.wave_augment.set_epoch(epoch)
         t0 = time.time()
         train_loss = train_one_epoch(model, train_loader, optimizer, scheduler, scaler, ctc, device,
                                      tcfg["grad_clip"], use_amp, desc=f"epoch {epoch}/{epochs}")

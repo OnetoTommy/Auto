@@ -1,25 +1,27 @@
+# Kaggle profile. Datasets are mounted read-only; Kaggle currently mounts them at
+# /kaggle/input/datasets/<owner>/<slug>/ (verified Dec 2026). Roots are given by slug + subpath and the
+# resolver searches /kaggle/input recursively for the slug, so code keeps working if the layout changes.
 roots:
-  musan:
+  musan:                          # nhattruongdev/musan-noise (2016 wav, 16 kHz mono; noise: 930 files / 6.23 h)
     owner: nhattruongdev
     slug: musan-noise
     subpath: musan
-  librispeech:
+  librispeech:                    # victorling/librispeech-clean (train-clean-100 / dev-clean / test-clean FLAC)
     owner: victorling
     slug: librispeech-clean
     subpath: LibriSpeech
-  noise:
-    slug: echonet-qc-noise
-    subpath: ""
-  rir:
-    slug: echonet-qc-noise
-    subpath: ""
-  mivia:
-    slug: echonet-qc-mivia
-    subpath: ""
-  noisy_sets:
-    slug: echonet-qc-noisy-sets
-    subpath: ""
-  checkpoints_in:
-    slug: echonet-qc-checkpoints
-    subpath: ""
+  noise:   {slug: echonet-qc-noise, subpath: ""}        # our private dataset: noise + noise_splits.csv
+  rir:     {slug: echonet-qc-noise, subpath: rir}       # RIRs live in the same dataset under rir/
+  mivia:   {slug: echonet-qc-mivia, subpath: ""}
+  noisy_sets: {slug: echonet-qc-noisy-sets, subpath: ""}
+  checkpoints_in: {slug: echonet-qc-checkpoints, subpath: ""}
+# Where each root is written while it is being built in a kernel (publish the folder as a dataset version).
+write_roots:
+  noise: /kaggle/working/noise
+  rir: /kaggle/working/noise/rir
+  mivia: /kaggle/working/mivia
+  noisy_sets: /kaggle/working/noisy
+  manifests: /kaggle/working/manifests
+  mivia_raw: /kaggle/working/mivia_raw
+  rirs_raw: /kaggle/working/raw/RIRS_NOISES
 work: /kaggle/working

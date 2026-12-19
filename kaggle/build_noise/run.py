@@ -1,81 +1,33 @@
-"""Build the Kaggle echonet-qc-noise dataset from mounted public datasets."""
-import argparse
-import csv
-from pathlib import Path
+"""EchoNet-QC data kernel (CPU): noise + RIRs, LibriSpeech manifests, test_libri_noisy, neg_noise and MIVIA.
 
-import soundfile as sf
-import torch
-import torchaudio
+Inputs: nhattruongdev/musan-noise, victorling/librispeech-clean (internet on for RIRs and MIVIA).
+Outputs in /kaggle/working, each published as a private dataset version:
+    noise/   -> echonet-qc-noise        (noise_splits.csv, musan/..., rir/...)
+    noisy/   -> echonet-qc-noisy-sets   (test_libri_noisy/snr_*/..., neg_noise/...)
+    mivia/   -> echonet-qc-mivia        (audio/..., manifests/test_mivia_crf.csv, neg_chitchat.csv)
+Launch from the laptop: scripts/kaggle_run.sh build_noise <tag>
+"""
+# __COMMON__  (scripts/kaggle_run.sh replaces this line with kaggle/common.py)
 
-AUDIO_SUFFIXES = {".wav", ".flac", ".ogg", ".mp3"}
-
-
-def resample_one(input_path: Path, output_path: Path) -> bool:
-    wav, sr = torchaudio.load(str(input_path))
-    if wav.numel() == 0:
-        return False
-    wav = wav.mean(dim=0)
-    if sr != 16000:
-        wav = torchaudio.functional.resample(wav, sr, 16000)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(output_path), wav.numpy(), 16000, format="WAV", subtype="PCM_16")
-    return True
-
-
-def build(source: Path, source_name: str, split: str, work: Path) -> list:
-    noise_root = work / "noise"
-    split_rows = []
-    for input_path in sorted(source.rglob("*")):
-        if input_path.suffix.lower() not in AUDIO_SUFFIXES:
-            continue
-        try:
-            relative = input_path.relative_to(source)
-        except ValueError:
-            continue
-        category = relative.parts[0] if len(relative.parts) > 1 else source_name
-        output_relative = Path(source_name) / relative.with_suffix(".wav")
-        output_path = noise_root / output_relative
-        if not resample_one(input_path, output_path):
-            continue
-        split_rows.append({
-            "path": str(output_relative).replace("\\", "/"),
-            "source": source_name,
-            "category": category,
-            "split": split,
-        })
-    return split_rows
+SNRS = ["-5", "0", "5", "10", "20"]
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--train", nargs="*", default=[], help="Mounted train noise roots")
-    parser.add_argument("--dev", nargs="*", default=[], help="Mounted dev noise roots")
-    parser.add_argument("--test", nargs="*", default=[], help="Mounted test-only noise roots")
-    parser.add_argument("--work", default="/kaggle/working")
-    args = parser.parse_args()
-
-    work = Path(args.work)
-    work.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for split, roots in (("train", args.train), ("dev", args.dev), ("test", args.test)):
-        for index, root_text in enumerate(roots):
-            root = Path(root_text)
-            if not root.exists():
-                print(f"[skip] missing {root}")
-                continue
-            source_name = root.name or f"noise_{index}"
-            split_rows = build(root, source_name, split, work)
-            rows.extend(split_rows)
-            print(f"{split}: {source_name}: {len(split_rows)} files")
-
-    split_file = work / "noise" / "noise_splits.csv"
-    split_file.parent.mkdir(parents=True, exist_ok=True)
-    with split_file.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["path", "source", "category", "split"])
-        writer.writeheader()
-        writer.writerows(rows)
-
-    print(f"Wrote {len(rows)} rows to {split_file}")
+    checkout()
+    py = sys.executable
+    sh(py, "-m", "src.prepare_noise", "--env", "kaggle", "--sources", "musan", "rirs", "--download", "rirs", "--yes")
+    sh(py, "-m", "src.prepare_data", "--env", "kaggle")
+    sh(py, "-m", "src.make_noisy_sets", "--env", "kaggle", "--manifest", f"{WORK}/manifests/test-clean.csv",
+       "--noise-split", "test", "--snrs", *SNRS, "--seed", "1234", "--name", "test_libri_noisy")
+    sh(py, "-m", "src.make_noisy_sets", "--env", "kaggle", "--neg-noise", "--n", "200", "--seed", "1234",
+       "--name", "neg_noise")
+    # MIVIA: the archive layout is undocumented, so print it; check the log before publishing echonet-qc-mivia.
+    if sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", "--download", "testset", "--yes",
+          "--inspect", check=False) == 0:
+        sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", check=False)
+    shutil.rmtree(f"{WORK}/mivia_raw", ignore_errors=True)
+    shutil.rmtree(f"{WORK}/raw", ignore_errors=True)
+    cleanup()
 
 
 if __name__ == "__main__":
