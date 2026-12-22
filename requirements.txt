@@ -17,7 +17,7 @@ pytest
 # Optional: beam search + language model decoding (src/tune_lm.py, evaluate --decoder beam, the app's LM toggle).
 # kenlm is compiled from source (needs a C++ compiler; takes 1-2 minutes):
 #   pip install pyctcdecode https://github.com/kpu/kenlm/archive/master.zip
-# On Python 3.13 that build fails; see README section 12.1 for the Cython workaround.
+# Use the recommended Python 3.10–3.12 environment for this optional build.
 
 # Optional: fine-tuning wav2vec 2.0 (config_wav2vec2.yaml). Loading the pretrained weights needs torch >= 2.6
 # (Colab is fine); running an already fine-tuned checkpoint in the app works with older torch too.

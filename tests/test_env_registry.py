@@ -85,3 +85,21 @@ def test_registry_append_migrate_import(tmp_path):
     assert import_rows([str(tmp_path / "runs")], str(path)) == 1
     assert import_rows([str(tmp_path / "runs")], str(path)) == 0  # no duplicates
     assert read_registry(path)[-1]["false_record_proxy"] == "0.1"
+
+
+def test_slug_search_runs_once(monkeypatch, tmp_path):
+    (tmp_path / "datasets" / "o" / "librispeech-clean" / "LibriSpeech").mkdir(parents=True)
+    _kaggle(monkeypatch, tmp_path, {"librispeech": {"slug": "librispeech-clean", "subpath": "LibriSpeech"}})
+    calls = []
+    real = type(tmp_path).rglob
+    monkeypatch.setattr(type(tmp_path), "rglob", lambda self, pat: calls.append(pat) or real(self, pat))
+    for _ in range(50):
+        resolve_dataset_slug("librispeech", input_root=tmp_path)
+    assert len(calls) == 1
+
+
+def test_generated_paths_skip_input_search(monkeypatch, tmp_path):
+    work = tmp_path / "work" / "noisy"
+    _kaggle(monkeypatch, tmp_path, {"noisy_sets": {"slug": "unpublished"}}, {"noisy_sets": str(work)})
+    monkeypatch.setattr("src.env.root_dir", lambda *args: pytest.fail("unexpected input search"))
+    assert to_logical(work / "set" / "clip.flac", "noisy_sets") == "noisy_sets/set/clip.flac"

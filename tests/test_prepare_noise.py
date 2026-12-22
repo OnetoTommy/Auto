@@ -70,3 +70,23 @@ def test_rirs_first_channel(profile):
     assert count == 1
     data, _ = sf.read(str(profile / "rir" / "real" / "RVB_rir_1.wav"))
     assert data.ndim == 1 and abs(data.max()) > 0.5
+
+
+def test_download_extracts_into_write_root(monkeypatch, tmp_path):
+    """Kaggle: rirs_raw exists only in write_roots; the download must land there, not in the cwd."""
+    import zipfile
+
+    raw = tmp_path / "work" / "raw" / "RIRS_NOISES"
+    monkeypatch.setattr("src.env.load_profile", lambda env=None: {
+        "name": "kaggle", "roots": {}, "write_roots": {"rirs_raw": str(raw)}, "work": str(tmp_path / "work")})
+    monkeypatch.chdir(tmp_path)
+
+    def fake_download(url, dest):
+        with zipfile.ZipFile(dest, "w") as zf:
+            zf.writestr("RIRS_NOISES/real_rirs_isotropic_noises/x_rir.wav", b"")
+
+    monkeypatch.setattr("src.prepare_data._download", fake_download)
+    monkeypatch.setattr(prepare_noise, "remote_size", lambda url: None)
+    assert prepare_noise.download("rirs", assume_yes=True)
+    assert (raw / "real_rirs_isotropic_noises" / "x_rir.wav").exists()
+    assert not (tmp_path / "RIRS_NOISES").exists()

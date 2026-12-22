@@ -13,6 +13,7 @@ roots:
   noise:   {slug: echonet-qc-noise, subpath: ""}        # our private dataset: noise + noise_splits.csv
   rir:     {slug: echonet-qc-noise, subpath: rir}       # RIRs live in the same dataset under rir/
   mivia:   {slug: echonet-qc-mivia, subpath: ""}
+  mivia_noise: {slug: echonet-qc-mivia-noise, subpath: ""}  # optional verified noise-only input
   noisy_sets: {slug: echonet-qc-noisy-sets, subpath: ""}
   checkpoints_in: {slug: echonet-qc-checkpoints, subpath: ""}
 # Where each root is written while it is being built in a kernel (publish the folder as a dataset version).

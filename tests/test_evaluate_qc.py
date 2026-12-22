@@ -61,7 +61,7 @@ def test_end_to_end_tiny_model(profile):
         rows = []
         for i in range(3):
             write_audio(noisy / f"snr_{snr}" / f"{i}.flac", tone(0.4) + noise(0.4, 0.02, i))
-            rows.append({"id": f"1089-1-{i}", "path": f"noisy_sets/test_libri_noisy/snr_{snr}/{i}.flac",
+            rows.append({"id": f"{1089 + i}-1-{i}", "path": f"noisy_sets/test_libri_noisy/snr_{snr}/{i}.flac",
                          "duration": 0.4, "text": "HELLO WORLD", "snr_db": snr})
         write_manifest(str(noisy / f"snr_{snr}" / "manifest.csv"), rows)
     write_audio(profile / "noisy_sets" / "neg_noise" / "audio" / "n.flac", noise(0.4))
@@ -100,3 +100,24 @@ def test_end_to_end_tiny_model(profile):
 def test_domain_lm_is_rejected():
     with pytest.raises(SystemExit):
         main(["--model", "bilstm", "--sets", "x", "--decoder", "beam", "--lm", "domain"])
+
+
+def test_unknown_speakers_do_not_create_fake_confidence_intervals():
+    rows = [{"reference": "HI", "hypothesis": "HI", "speaker": "unknown", "id": str(i)} for i in range(3)]
+    metrics = score(rows)
+    assert metrics["speakers"] == 0 and metrics["unknown_speaker_clips"] == 3
+    assert metrics["wer_ci_status"] == "missing_speaker_ids"
+    assert "wer_ci_low" not in metrics
+    assert score([dict(rows[0], speaker="S1")])["wer_ci_status"] == "single_speaker"
+
+
+def test_transcription_errors_propagate(profile, monkeypatch):
+    (profile / "checkpoints_in").mkdir()
+    _tiny_checkpoint(profile / "checkpoints_in" / "bilstm_best.pt")
+    manifest = profile / "test.csv"
+    manifest.touch()
+    def fail(*args):
+        raise ValueError("decoder failed")
+    monkeypatch.setattr("src.evaluate_qc.transcribe_manifest", fail)
+    with pytest.raises(ValueError, match="decoder failed"):
+        main(["--model", "bilstm", "--sets", str(manifest), "--device", "cpu"])

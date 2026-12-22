@@ -127,3 +127,14 @@ def test_workers_get_different_streams(monkeypatch):
         monkeypatch.setattr(aug, "_worker_id", lambda w=worker: w)
         draws.append([aug.rng.random() for _ in range(3)])
     assert draws[0] != draws[1]
+
+
+def test_gain_changes_speech_relative_to_fixed_noise(tmp_path):
+    path = write_audio(tmp_path / "n.wav", noise(0.3, amp=0.01))
+    speech = torch.from_numpy(tone(0.3, amp=0.01)).float()
+    def mix(db):
+        return NoiseAugment([path], p_gain=1, gain_db=(db, db), snr_db=(5, 5),
+                            p_noise=1, seed=9)(speech)
+    quiet = speech * 10 ** (-6 / 20)
+    assert torch.allclose(mix(0) - speech, mix(-6) - quiet, atol=1e-7)
+    assert measured_snr(quiet, mix(-6)) == pytest.approx(-1, abs=0.01)

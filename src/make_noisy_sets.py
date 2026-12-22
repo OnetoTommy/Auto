@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 import soundfile as sf
+from tqdm import tqdm
 
 from .env import output_root, resolve_path, to_logical
 from .noise_aug import SAMPLE_RATE, fit_length, load_mono, mix_at_snr, noise_files_for_split
@@ -71,11 +72,19 @@ def _resolve_audio(row_path: str, manifest: Path, env: Optional[str]) -> Path:
 
 
 def _check_write_once(out: Path, force: bool) -> None:
-    if (out / "build_info.json").exists() and not force:
+    if force:
+        (out / "build_info.json").unlink(missing_ok=True)
+    elif (out / "build_info.json").exists():
         raise FileExistsError(
             f"{out} was already built (build_info.json exists). Noisy test sets are written once; "
             f"pass --force only if you really want to rebuild it."
         )
+
+
+def _finish_build(out: Path, info: Dict) -> None:
+    tmp = out / "build_info.json.tmp"
+    tmp.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    tmp.replace(out / "build_info.json")
 
 
 def _write_csv(path: Path, rows: List[Dict], fields: List[str]) -> None:
@@ -101,13 +110,17 @@ def make_noisy_sets(manifest: str, out_dir: str, noise_files: Sequence[NoiseSpec
         source_rows = source_rows[:max_utts]
 
     per_snr: Dict[float, List[Dict]] = {s: [] for s in snrs}
-    mixing, missing = [], 0
-    for index, row in enumerate(source_rows):
+    if not source_rows or not snrs:
+        raise ValueError("A nonempty manifest and at least one SNR are required")
+    ids = [str(row.get("id") or i) for i, row in enumerate(source_rows)]
+    if len(set(ids)) != len(ids) or len(set(snrs)) != len(snrs):
+        raise ValueError("Duplicate clip IDs or SNRs would overwrite output")
+    mixing = []
+    for index, row in enumerate(tqdm(source_rows, desc=f"mixing {manifest_path.name}", mininterval=10)):
         clip_id = str(row.get("id") or index)
         audio = _resolve_audio(row["path"], manifest_path, env)
         if not audio.exists():
-            missing += 1
-            continue
+            raise FileNotFoundError(f"Missing source audio for {clip_id}: {audio}")
         speech = load_mono(str(audio))
         rng = random.Random(f"{seed}:{clip_id}")
         noise_row = rng.choice(noise)
@@ -138,18 +151,16 @@ def make_noisy_sets(manifest: str, out_dir: str, noise_files: Sequence[NoiseSpec
         write_manifest(str(path), per_snr[snr])
         outputs.append((snr, str(path)))
     _write_csv(out / "mixing_list.csv", mixing, ["id", "noise_path", "noise_type", "offset", "seed"])
-    (out / "build_info.json").write_text(json.dumps({
+    _finish_build(out, {
         "kind": "noisy_copy",
         "source_manifest": str(manifest),
         "snrs": snrs,
         "seed": seed,
         "utterances": len(mixing),
-        "missing_audio": missing,
+        "missing_audio": 0,
         "noise_files": len(noise),
         "created": datetime.now(timezone.utc).isoformat(),
-    }, indent=2), encoding="utf-8")
-    if missing:
-        print(f"warning: {missing} source clips not found and skipped")
+    })
     return outputs
 
 
@@ -163,7 +174,7 @@ def make_neg_noise(out_dir: str, noise_files: Sequence[NoiseSpec], n: int = 200,
     noise = _noise_rows(noise_files)
     rng = random.Random(seed)
     rows = []
-    for index in range(n):
+    for index in tqdm(range(n), desc="neg_noise", mininterval=10):
         noise_row = noise[index % len(noise)] if index < len(noise) else rng.choice(noise)
         wav = load_mono(noise_row["abs_path"])
         length = int(rng.uniform(min_sec, max_sec) * SAMPLE_RATE)
@@ -186,10 +197,10 @@ def make_neg_noise(out_dir: str, noise_files: Sequence[NoiseSpec], n: int = 200,
         })
     manifest = out / "manifest.csv"
     write_manifest(str(manifest), rows)
-    (out / "build_info.json").write_text(json.dumps({
+    _finish_build(out, {
         "kind": "neg_noise", "n": n, "seed": seed, "min_sec": min_sec, "max_sec": max_sec,
         "noise_files": len(noise), "created": datetime.now(timezone.utc).isoformat(),
-    }, indent=2), encoding="utf-8")
+    })
     return str(manifest)
 
 

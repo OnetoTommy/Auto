@@ -14,8 +14,8 @@ from src.lm import build_beam_decoder, resolve_decoding
 
 st.set_page_config(page_title="Speech to Text", page_icon="🎤", layout="centered")
 
-CFG = load_config() if os.path.exists("config.yaml") else None
-CKPT_DIR = os.environ.get("CHECKPOINT_DIR") or (CFG["paths"]["checkpoint_dir"] if CFG else "checkpoints")
+CFG = load_config()
+CKPT_DIR = os.environ.get("CHECKPOINT_DIR") or CFG["paths"]["checkpoint_dir"]
 MODEL_FILES = {"wav2vec 2.0": "wav2vec2_best.pt", "BiLSTM": "bilstm_best.pt", "Basic RNN": "rnn_best.pt"}
 
 
@@ -27,8 +27,6 @@ def get_model(path: str, mtime: float):
 
 def lm_settings(model_name: str):
     """Returns (settings, None) if beam search + LM can run here, else (None, reason)."""
-    if CFG is None:
-        return None, "config.yaml not found."
     try:
         import kenlm  # noqa: F401
         import pyctcdecode  # noqa: F401

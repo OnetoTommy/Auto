@@ -76,3 +76,13 @@ def test_neg_noise(profile):
     assert all(r["text"] == "" and r["split"] == "neg_noise" for r in rows)
     assert all(0.2 <= r["duration"] <= 0.4 for r in rows)
     assert rows[0]["path"].startswith("noisy_sets/neg_noise/audio/")
+
+
+def test_missing_audio_never_marks_build_complete(profile):
+    manifest, files = _setup(profile)
+    out = profile / "noisy_sets" / "broken"
+    make_noisy_sets(str(manifest), str(out), files, [0])
+    (profile / "librispeech" / "test-clean" / "u1.flac").unlink()
+    with pytest.raises(FileNotFoundError, match="u1.flac"):
+        make_noisy_sets(str(manifest), str(out), files, [0], force=True)
+    assert not (out / "build_info.json").exists()

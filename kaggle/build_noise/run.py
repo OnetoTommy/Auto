@@ -16,15 +16,15 @@ def main():
     checkout()
     py = sys.executable
     sh(py, "-m", "src.prepare_noise", "--env", "kaggle", "--sources", "musan", "rirs", "--download", "rirs", "--yes")
+    sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", "--download", "testset", "--yes",
+       "--inspect")
+    # Only use a dedicated noise-only input. Command test clips must never enter training noise.
+    sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", "--include-mounted-noise")
     sh(py, "-m", "src.prepare_data", "--env", "kaggle")
     sh(py, "-m", "src.make_noisy_sets", "--env", "kaggle", "--manifest", f"{WORK}/manifests/test-clean.csv",
        "--noise-split", "test", "--snrs", *SNRS, "--seed", "1234", "--name", "test_libri_noisy")
     sh(py, "-m", "src.make_noisy_sets", "--env", "kaggle", "--neg-noise", "--n", "200", "--seed", "1234",
        "--name", "neg_noise")
-    # MIVIA: the archive layout is undocumented, so print it; check the log before publishing echonet-qc-mivia.
-    if sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", "--download", "testset", "--yes",
-          "--inspect", check=False) == 0:
-        sh(py, "-m", "src.prepare_external", "--env", "kaggle", "--mivia", check=False)
     shutil.rmtree(f"{WORK}/mivia_raw", ignore_errors=True)
     shutil.rmtree(f"{WORK}/raw", ignore_errors=True)
     cleanup()

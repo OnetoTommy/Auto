@@ -2,7 +2,7 @@
 
 Noise is always added to the 16 kHz waveform, before feature extraction:
 
-    wav -> [RIR, p_rir] -> [random gain, p_gain] -> [noise at a scheduled SNR, p_noise]
+    wav -> [RIR, p_rir] -> [random gain, p_gain] -> [noise referenced to pre-gain speech, p_noise]
 
 SNR schedules (``snr_schedule``), driven by ``set_epoch(epoch)`` from train.py:
 
@@ -282,10 +282,14 @@ class NoiseAugment:
         rng = self.rng
         if self.rir_files and rng.random() < self.p_rir:
             wav = apply_rir(wav, load_mono(rng.choice(self.rir_files), channel=0))
+        gain_db = 0.0
         if rng.random() < self.p_gain:
-            wav = wav * (10 ** (rng.uniform(self.gain_lo, self.gain_hi) / 20))
+            gain_db = rng.uniform(self.gain_lo, self.gain_hi)
+            wav = wav * (10 ** (gain_db / 20))
         if rng.random() < self.p_noise:
             noise = self._noise_segment(wav.numel())
             if noise is not None:
-                return mix_at_snr(wav, noise, self.sample_snr(), offset=0)
+                # Keep background level fixed as speech changes. Otherwise normalization
+                # cancels the gain. Only training changes, fixed test mixes stay exact.
+                return mix_at_snr(wav, noise, self.sample_snr() + gain_db, offset=0)
         return avoid_clipping(wav)

@@ -13,6 +13,7 @@ same file works locally and on Kaggle. Roots come in two kinds:
 The profile is chosen by ``--env``, then ``$ECHONET_ENV``, then auto-detected (Kaggle if
 /kaggle/working exists), else ``local``.
 """
+import copy
 import os
 from pathlib import Path
 from typing import Dict, Optional
@@ -21,6 +22,8 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KAGGLE_INPUT = Path("/kaggle/input")
+_SLUG_CACHE: Dict[tuple, list] = {}
+_PROFILE_CACHE: Dict[tuple, Dict] = {}
 
 
 def find_profile(env: Optional[str] = None) -> str:
@@ -40,8 +43,11 @@ def load_profile(env: Optional[str] = None) -> Dict:
         path = REPO_ROOT / "configs" / "env" / f"{name}.yaml"
     if not path.exists():
         raise FileNotFoundError(f"Environment profile not found: {path}")
-    with path.open("r", encoding="utf-8") as handle:
-        cfg = yaml.safe_load(handle) or {}
+    key = (str(path.resolve()), path.stat().st_mtime)
+    if key not in _PROFILE_CACHE:
+        with path.open("r", encoding="utf-8") as handle:
+            _PROFILE_CACHE[key] = yaml.safe_load(handle) or {}
+    cfg = copy.deepcopy(_PROFILE_CACHE[key])
     cfg["name"] = name
     cfg.setdefault("roots", {})
     cfg.setdefault("write_roots", {})
@@ -73,7 +79,10 @@ def resolve_dataset_slug(dataset_name: str, env: Optional[str] = None,
             f"Dataset '{dataset_name}' (slug {slug}) is not mounted; {input_root} does not exist"
         )
 
-    matches = sorted({p for p in input_root.rglob(slug) if p.is_dir()})
+    key = (slug, str(input_root))
+    if key not in _SLUG_CACHE:  # the recursive search walks every mounted file: do it once per process
+        _SLUG_CACHE[key] = sorted({p for p in input_root.rglob(slug) if p.is_dir()})
+    matches = _SLUG_CACHE[key]
     if not matches:
         top = ", ".join(p.name for p in sorted(input_root.iterdir())) or "(empty)"
         raise FileNotFoundError(
@@ -148,19 +157,12 @@ def to_logical(path, root_name: str, env: Optional[str] = None) -> str:
     Falls back to the absolute path when the file is outside the root.
     """
     path = Path(path).resolve()
-    candidates = []
-    try:
-        candidates.append(output_root(root_name, env).resolve())
-    except KeyError:
-        pass
-    try:
-        candidates.append(root_dir(root_name, env).resolve())
-    except (KeyError, FileNotFoundError, RuntimeError):
-        pass
-    for base in candidates:
+    # Files just written under work need no search through mounted inputs.
+    for resolve_root in (output_root, root_dir):
         try:
+            base = resolve_root(root_name, env).resolve()
             rel = path.relative_to(base)
-        except ValueError:
+        except (KeyError, FileNotFoundError, RuntimeError, ValueError):
             continue
         return "/".join((root_name,) + rel.parts)
     return str(path)

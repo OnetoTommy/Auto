@@ -15,13 +15,13 @@ Usage:
 The Zenodo page does not document the layout inside the archives, so this script does not assume one:
 - Transcripts come from --labels, else from a CSV/TSV found in the test directory that has a file
   column (file/filename/path/audio/wav) and a text column (text/command/transcript/sentence/label),
-  else from the parent folder name. Use --commands to map class ids to command sentences.
+  else from the parent folder name. When a table exists, unmatched commands are excluded. Use --commands to map class ids to command sentences.
 - Clips whose path contains a --negative-pattern (default: negative, unknown, other, chitchat,
   background, speech_neg) go to neg_chitchat.
 - Run --inspect first and check the printed summary; pass explicit options when the guess is wrong.
 Text is normalized to the 29-class vocabulary; digits are spelled out first. Clips whose transcript is
 empty after normalization are dropped from test_mivia_crf (they cannot be scored) and counted.
-The MIVIA archives contain Italian and English; pass --language en when the labels have a language column.
+The CLI selects English when a language column exists. Use --language to require a language column.
 
 The Murgia et al. test set (--murgia) is V2.0 and not built here.
 """
@@ -35,7 +35,7 @@ from typing import Dict, List, Optional, Sequence
 
 import soundfile as sf
 
-from .env import output_root, resolve_path, to_logical
+from .env import output_root, resolve_path, root_dir, to_logical
 from .noise_aug import SAMPLE_RATE, load_mono
 from .prepare_data import write_manifest
 from .prepare_noise import confirm, prepare_noise_dir, remote_size
@@ -78,24 +78,35 @@ def _pick(columns: Sequence[str], wanted: Sequence[str]) -> Optional[str]:
     return None
 
 
+def _table_header(path: Path):
+    with path.open(encoding="utf-8-sig", errors="replace") as handle:
+        header = handle.readline()
+    delimiter = "\t" if "\t" in header else ","
+    return next(csv.reader([header], delimiter=delimiter)), delimiter
+
+
 def read_label_table(path: Path, text_column: Optional[str] = None, file_column: Optional[str] = None,
                      language: Optional[str] = None) -> Dict[str, str]:
     """{audio file stem: text} from a CSV/TSV with a file and a text column."""
-    sample = path.read_text(encoding="utf-8", errors="replace")[:4096]
-    delimiter = "\t" if sample.count("\t") > sample.count(",") else ","
-    with path.open("r", newline="", encoding="utf-8", errors="replace") as handle:
+    cols, delimiter = _table_header(path)
+    with path.open("r", newline="", encoding="utf-8-sig", errors="replace") as handle:
         reader = csv.DictReader(handle, delimiter=delimiter)
-        cols = reader.fieldnames or []
         fcol = file_column or _pick(cols, FILE_COLUMNS)
         tcol = text_column or _pick(cols, TEXT_COLUMNS)
         lcol = _pick(cols, LANG_COLUMNS)
-        if not fcol or not tcol:
+        if fcol not in cols or tcol not in cols:
             raise ValueError(f"{path}: no file/text columns among {cols}")
+        if language and not lcol:
+            raise ValueError(f"{path}: cannot filter language without a language column")
         labels = {}
+        seen = set()
         for row in reader:
+            key = Path(str(row.get(fcol, "")).replace("\\", "/")).stem
+            if key in seen:
+                raise ValueError(f"{path}: ambiguous audio stem {key}")
+            seen.add(key)
             if language and lcol and str(row.get(lcol, "")).lower()[:2] != language.lower()[:2]:
                 continue
-            key = Path(str(row.get(fcol, "")).replace("\\", "/")).stem
             if key:
                 labels[key] = row.get(tcol, "")
     return labels
@@ -105,7 +116,10 @@ def find_label_table(root: Path, **kwargs) -> Optional[Path]:
     for path in sorted(root.rglob("*")):
         if path.suffix.lower() in {".csv", ".tsv"}:
             try:
-                if read_label_table(path, **kwargs):
+                # Detect the table before applying language filters, even if no rows match.
+                cols, _ = _table_header(path)
+                if ((kwargs.get("file_column") or _pick(cols, FILE_COLUMNS)) in cols and
+                        (kwargs.get("text_column") or _pick(cols, TEXT_COLUMNS)) in cols):
                     return path
             except (ValueError, UnicodeError, csv.Error):
                 continue
@@ -158,9 +172,13 @@ def build_mivia(test_dir, out_root, env=None, labels: Optional[Dict[str, str]] =
     """Convert the test directory to 16 kHz FLAC under <out_root>/audio and write the manifests."""
     test_dir, out_root = Path(test_dir), Path(out_root)
     commands = commands or {}
-    crf, neg, dropped = [], [], 0
+    crf, neg, dropped, dropped_unlabeled = [], [], 0, 0
     for path in sorted(p for p in test_dir.rglob("*") if p.suffix.lower() in AUDIO and p.is_file()):
         rel = path.relative_to(test_dir)
+        negative = is_negative(rel, negative_patterns)
+        if not negative and labels is not None and path.stem not in labels:
+            dropped_unlabeled += 1
+            continue
         wav = load_mono(str(path))
         if wav.numel() == 0:
             continue
@@ -173,12 +191,10 @@ def build_mivia(test_dir, out_root, env=None, labels: Optional[Dict[str, str]] =
                "duration": round(wav.numel() / SAMPLE_RATE, 3), "speaker": "unknown",
                "device": "unknown", "condition": "", "transcript_status": "script",
                "source_file": rel.as_posix()}
-        if is_negative(rel, negative_patterns):
+        if negative:
             neg.append({**row, "text": "", "split": "neg_chitchat", "item_id": "negative"})
             continue
-        raw = (labels or {}).get(path.stem)
-        if raw is None:
-            raw = path.parent.name  # folder-per-class layout
+        raw = labels[path.stem] if labels is not None else path.parent.name
         text = normalize_transcript(commands.get(str(raw).strip(), raw))
         if not text:
             dropped += 1
@@ -190,7 +206,7 @@ def build_mivia(test_dir, out_root, env=None, labels: Optional[Dict[str, str]] =
     write_manifest(str(manifests / "neg_chitchat.csv"), neg)
     return {"test_mivia_crf": str(manifests / "test_mivia_crf.csv"), "test_mivia_crf_n": len(crf),
             "neg_chitchat": str(manifests / "neg_chitchat.csv"), "neg_chitchat_n": len(neg),
-            "dropped_empty_text": dropped}
+            "dropped_empty_text": dropped, "dropped_unlabeled": dropped_unlabeled}
 
 
 def download(which: str, env=None, assume_yes=False) -> Path:
@@ -231,7 +247,9 @@ def main(argv=None):
     p.add_argument("--commands", help="class id -> command sentence (CSV or JSON)")
     p.add_argument("--language", help="keep only rows of this language when the labels have one, e.g. en")
     p.add_argument("--negative-pattern", nargs="+", default=list(NEGATIVE_PATTERNS))
-    p.add_argument("--noise-dir", help="MIVIA industrial noise recordings to add to noise_splits.csv")
+    noise = p.add_mutually_exclusive_group()
+    noise.add_argument("--include-mounted-noise", action="store_true", help="use optional mivia_noise profile root")
+    noise.add_argument("--noise-dir", help="MIVIA industrial noise recordings to add to noise_splits.csv")
     p.add_argument("--seed", type=int, default=1234)
     p.add_argument("--out", help="output root (default: the profile's mivia root)")
     p.add_argument("--env", choices=["local", "kaggle"])
@@ -260,6 +278,12 @@ def main(argv=None):
 
     label_kwargs = {"text_column": args.text_column, "file_column": args.file_column, "language": args.language}
     table = Path(args.labels) if args.labels else find_label_table(test_dir, **label_kwargs)
+    if args.language and table is None:
+        p.error("--language requires a label table with a language column")
+    if table and not args.language and _pick(_table_header(table)[0], LANG_COLUMNS):
+        label_kwargs["language"] = "en"
+    if not label_kwargs["language"]:
+        print("warning: language metadata unavailable. Verify English command labels before scoring.")
     labels = read_label_table(table, **label_kwargs) if table else None
     print(f"Transcripts from {table}" if table else "No label table found: using folder names as labels")
 
@@ -271,9 +295,16 @@ def main(argv=None):
     if result["neg_chitchat_n"] == 0:
         print("warning: no negative samples found; pass --negative-pattern matching their folder names")
 
+    if args.include_mounted_noise:
+        try:
+            args.noise_dir = root_dir("mivia_noise", args.env)
+        except (FileNotFoundError, KeyError):
+            print("MIVIA noise unavailable. Using existing noise sources only.", flush=True)
     if args.noise_dir:
         noise_root = output_root("noise", args.env)
         rows = prepare_noise_dir(args.noise_dir, "mivia", noise_root, noise_root / "noise_splits.csv", args.seed)
+        if not rows:
+            raise ValueError(f"No usable MIVIA noise under {args.noise_dir}")
         print(f"mivia noise: {len(rows)} files added to {noise_root / 'noise_splits.csv'} (split per file)")
 
 

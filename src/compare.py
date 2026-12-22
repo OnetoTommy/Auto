@@ -92,7 +92,8 @@ def registry_tables(registry_path, out_dir):
             if len(pts) < 2:
                 continue
             ax.plot([x for x, _ in pts], [y for _, y in pts], marker="o", linewidth=2, label=f"{system} | {test_set}")
-            if metric == "wer":
+            if metric == "wer" and all(latest[(system, test_set, _fmt(x))].get("wer_ci_low")
+                                       and latest[(system, test_set, _fmt(x))].get("wer_ci_high") for x, _ in pts):
                 lo = [float(latest[(system, test_set, _fmt(x))].get("wer_ci_low") or y) for x, y in pts]
                 hi = [float(latest[(system, test_set, _fmt(x))].get("wer_ci_high") or y) for x, y in pts]
                 ax.fill_between([x for x, _ in pts], lo, hi, alpha=0.15)
@@ -100,7 +101,7 @@ def registry_tables(registry_path, out_dir):
         if drawn:
             ax.set_xlabel("SNR (dB)")
             ax.set_ylabel(metric.upper())
-            ax.set_title(f"{metric.upper()} vs SNR (registry; band: 95% speaker-bootstrap CI)" if metric == "wer"
+            ax.set_title(f"{metric.upper()} vs SNR (registry; bands where available: 95% speaker-bootstrap CI)" if metric == "wer"
                          else f"{metric.upper()} vs SNR (registry)")
             ax.grid(alpha=0.3)
             ax.spines[["top", "right"]].set_visible(False)

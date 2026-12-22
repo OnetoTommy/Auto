@@ -226,7 +226,7 @@ def download(name: str, env=None, assume_yes: bool = False) -> bool:
     from .prepare_data import _download
 
     spec = DOWNLOADS[name]
-    target = resolve_path(spec["root"], env)
+    target = output_root(spec["root"], env)  # where it is written (Kaggle inputs are read-only)
     if target.exists() and any(target.iterdir()):
         print(f"[skip] {name} already present at {target}")
         return True

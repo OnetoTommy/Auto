@@ -29,3 +29,14 @@ def test_extended_manifest_write(tmp_path):
         row = next(csv.DictReader(handle))
     assert row["speaker"] == "S001"
     assert row["split"] == "train"
+
+
+def test_scan_rejects_missing_audio(tmp_path):
+    import pytest
+    from src.prepare_data import scan_subset
+    folder = tmp_path / "LibriSpeech" / "test-clean"
+    folder.mkdir(parents=True)
+    (folder / "a.trans.txt").write_text("a FIRST\nb SECOND\n")
+    (folder / "a.flac").touch()
+    with pytest.raises(FileNotFoundError, match="b.flac"):
+        scan_subset(str(tmp_path), "test-clean")

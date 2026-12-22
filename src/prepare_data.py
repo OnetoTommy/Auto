@@ -122,8 +122,9 @@ def scan_subset(root: str, subset: str, workers: int = 16,
                         continue
                     utt_id, text = line.split(" ", 1)
                     audio = os.path.join(dirpath, f"{utt_id}.flac")
-                    if os.path.exists(audio):
-                        relative_audio = os.path.relpath(audio, root) if not manifest_prefix else os.path.join(subset, os.path.relpath(audio, subset_dir))
+                    if not os.path.isfile(audio):
+                        raise FileNotFoundError(f"Missing LibriSpeech audio for {utt_id}: {audio}")
+                    relative_audio = os.path.relpath(audio, root) if not manifest_prefix else os.path.join(subset, os.path.relpath(audio, subset_dir))
                     manifest_path = f"{manifest_prefix}/{relative_audio.replace(os.sep, '/')}" if manifest_prefix else relative_audio
                     rows.append({"id": utt_id, "abs": audio, "path": manifest_path, "text": text})
 

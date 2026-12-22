@@ -16,7 +16,7 @@ Test sets (resolved through the environment profile, configs/env/*.yaml):
 
 Metrics, per set and SNR:
     wer, cer              corpus level, as src/metrics.py; 95% CI by speaker-level bootstrap
-                          (1,000 resamples of speakers; utterance-level when speakers are unknown)
+                          (1,000 resamples of speakers; CI omitted for missing IDs or fewer than two speakers)
     rtf, sec_per_clip     model + decoding time / audio duration (excludes file loading)
     false_record_proxy    sets without transcripts (neg_*): share of clips with a NON-EMPTY transcript.
                           V1.1 proxy; replaced by the record-based definition in V1.2.
@@ -107,9 +107,18 @@ def score(rows: List[Dict], n_boot: int = 1000, seed: int = 1234) -> Dict:
     out: Dict = {"n": len(rows)}
     if any(normalize_text(x) for x in refs):
         out.update({k: round(v, 4) for k, v in wer_cer(refs, hyps).items()})
-        low, high = bootstrap_wer_ci(refs, hyps, [r["speaker"] for r in rows], n_boot, seed)
-        out["wer_ci_low"], out["wer_ci_high"] = round(low, 4), round(high, 4)
-        out["speakers"] = len({r["speaker"] for r in rows})
+        speakers = [speaker_of(r) for r in rows]
+        unknown = sum(s.startswith("utt:") for s in speakers)
+        out["unknown_speaker_clips"] = unknown
+        out["speakers"] = len({s for s in speakers if not s.startswith("utt:")})
+        if n_boot <= 0:
+            out["wer_ci_status"] = "disabled"
+        elif unknown or out["speakers"] < 2:
+            out["wer_ci_status"] = "missing_speaker_ids" if unknown else "single_speaker"
+        else:
+            low, high = bootstrap_wer_ci(refs, hyps, speakers, n_boot, seed)
+            out["wer_ci_low"], out["wer_ci_high"] = round(low, 4), round(high, 4)
+            out["wer_ci_status"] = "speaker_bootstrap"
         out["empty_output_rate"] = round(sum(not normalize_text(h) for h in hyps) / max(len(hyps), 1), 4)
     else:
         out["false_record_proxy"] = round(false_record_proxy(hyps), 4)
@@ -386,13 +395,9 @@ def main(argv=None):
             continue
         all_rows = []
         for snr, manifest in manifests:
-            try:
-                rows, seconds = transcribe_manifest(
-                    manifest, model, feat_cfg, device, decoder, args.batch_size, args.num_workers,
-                    args.max_utts, cfg["data"]["root"], args.env, args.decode_workers)
-            except ValueError as exc:  # empty manifest
-                print(f"[skip] {name} {snr}: {exc}")
-                continue
+            rows, seconds = transcribe_manifest(
+                manifest, model, feat_cfg, device, decoder, args.batch_size, args.num_workers,
+                args.max_utts, cfg["data"]["root"], args.env, args.decode_workers)
             audio = sum(r["duration"] for r in rows)
             metrics = score(rows, args.bootstrap, args.seed)
             metrics.update(audio_sec=round(audio, 1), rtf=round(seconds / max(audio, 1e-9), 4),

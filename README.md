@@ -308,7 +308,7 @@ def mix_at_snr(speech, noise, snr_db) -> torch.Tensor: ...
 - Crop a random noise segment of the speech length; loop the noise if it is shorter.
 - Scale noise so that `10·log10(P_speech / P_noise) = snr_db`, with power computed over the whole clip. Guard against silent noise (skip) and clipping (rescale the mix if `max |x| > 1`).
 - With probability `p_rir`, convolve speech with a random RIR (normalized, aligned to the direct-path peak) before adding noise.
-- **Random gain** (`gain_db: [-12, 6]`, probability `p_gain`) applied to speech before mixing, to simulate the inspector at different distances from the microphone (De Simone et al., 2025).
+- **Random gain** (`gain_db: [-12, 6]`, probability `p_gain`) changes speech level relative to fixed background noise during training. The effective SNR is the scheduled SNR plus the sampled gain, so it can fall outside the nominal schedule. Fixed evaluation sets always use the requested SNR.
 - SNR schedule options (`snr_schedule`):
   - `uniform` (default): SNR drawn uniformly from `snr_db`;
   - `pem`: per-epoch noise mixing, the SNR range moves from high (easy) to low (hard) over the first N epochs;
@@ -762,6 +762,10 @@ work: /kaggle/working
 | `echonet-qc-lm` | LibriSpeech 3-gram and domain LM | `kaggle/build_lm` |
 
 Collected human recordings (V1.2+) go to a **private** dataset only, never public, and only for speakers who consented to cloud processing (add this to the consent form).
+
+For the V1.1 `build_noise` kernel, add `<owner>/echonet-qc-mivia-noise` to `dataset_sources` in `kaggle/build_noise/kernel-metadata.json` to include industrial recordings. Use only verified noise recordings in that dataset. The kernel adds them to the split file before creating both fixed sets. Without this input, a fresh build uses MUSAN alone. The MIVIA command test archive is processed separately. Check the label mapping in the log before publishing. The CLI selects English when a language column exists.
+
+V1.1 evaluation reports `wer_ci_status` in the metrics JSON. A speaker-level WER interval requires complete speaker IDs and at least two distinct speakers. For LibriSpeech, IDs can be inferred from the utterance names.
 
 ### 15.3 Code on Kaggle
 
