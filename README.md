@@ -792,3 +792,16 @@ V1.1 evaluation reports `wer_ci_status` in the metrics JSON. A speaker-level WER
 ## Authors
 
 Xingguang Chen, Ke Zhang (original EchoNet)
+
+## Optional Whisper Small preview
+
+From the repository root, after building `test-clean.csv` and `test_libri_noisy`, run the following in the same Kaggle session.
+
+```python
+%pip install -q -r requirements-whisper.txt
+!python -m src.baselines.whisper_eval --env kaggle --max-utts 5
+```
+
+The first run downloads the multilingual Small weights and transcribes in English. The preview uses the first five clean IDs in all six conditions. It checks the pipeline and may cover just one speaker. Add `--full` in place of `--max-utts 5` for all paired clips. CUDA is selected when available. CPU runs use FP32. The runner reads 16 kHz mono files directly through SoundFile.
+
+Each run writes predictions, metrics and a WER plot to `<work>/qc/whisper_small_preview_5/` or `<work>/qc/whisper_small_full/`. This standalone experiment leaves the CTC checkpoints and results registry unchanged. WER and CER measure transcription on LibriSpeech, not inspection record accuracy.
